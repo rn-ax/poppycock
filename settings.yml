@@ -1,3 +1,18 @@
+# SHARED BASE for every repo in the rn-ax org. Not poppycock's own config.
+#
+# Every repo's .github/settings.yml starts with exactly:
+#   _extends: poppycock:settings.yml
+# and inherits everything below. Every repo is therefore PRIVATE unless its
+# own .github/settings.yml says `private: false`.
+#
+# Never write the short form `_extends: poppycock`: it resolves to
+# poppycock's own .github/settings.yml, which sets `private: false` and
+# would make the extending repo public.
+#
+# Changing a value here changes every repo that extends it on the Settings
+# app's next sync, so a change to `private:` here re-privatises or exposes
+# the whole org.
+
 repository:
   private: true
   allow_squash_merge: true

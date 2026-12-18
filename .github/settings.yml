@@ -1,3 +1,14 @@
+# poppycock's OWN settings only. Not a base for other repos.
+#
+# Other repos extend `poppycock:settings.yml` (the file at the repo root),
+# which sets `private: true`. This file extends that base too, then sets
+# `private: false` because poppycock itself is public (its Renovate preset
+# and reusable workflows are read by the other repos).
+#
+# `_extends: poppycock` in another repo resolves to THIS file, so it would
+# inherit `private: false` and make that repo public. Do not point other
+# repos here.
+
 _extends: poppycock:settings.yml
 
 repository:
