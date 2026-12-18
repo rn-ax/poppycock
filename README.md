@@ -4,7 +4,7 @@ Shared config other `rn-ax` repos build on instead of repeating themselves.
 
 ## Settings app
 
-`settings.yml` (repo root) is the shared base config for the [Settings app](https://github.com/repository-settings/app). Other repos point their own `.github/settings.yml` at this one with `_extends: poppycock` to inherit common repository defaults. `.github/settings.yml` here is poppycock's own repo-specific override (it needs `private: false` since the base template defaults every repo to private).
+`settings.yml` (repo root) is the shared base config for the [Settings app](https://github.com/repository-settings/app). Other repos start their own `.github/settings.yml` with `_extends: poppycock:settings.yml` to inherit common repository defaults, including `private: true`, so every repo is private unless its own file says `private: false`. `.github/settings.yml` here configures only the poppycock repo itself (it sets `private: false` because poppycock is public). The short form `_extends: poppycock` resolves to that file, so it is never used in other repos.
 
 ## EditorConfig
 
