@@ -2,7 +2,8 @@ name: HA integration CI
 
 # Shared CI for rn-ax Home Assistant custom-integration repos: hassfest +
 # HACS validation, then (on push to main, once both pass) tells the user's
-# running HACS instance to sync the calling repo to the latest commit.
+# Home Assistant to install the calling repo's latest commit through its
+# built-in Marketplace.
 #
 # Callers just need:
 #
@@ -83,7 +84,7 @@ jobs:
       # itself would fail here. scripts/hacs_deploy.py still exists for
       # local dev/testing (mise.toml pins the Python version for it) -- keep
       # the two in sync by hand when either changes.
-      - name: Tell HACS to sync this repo to the latest commit
+      - name: Install the latest commit through the Marketplace
         env:
           HOME_ASSISTANT_URL: ${{ secrets.HOME_ASSISTANT_URL }}
           HOME_ASSISTANT_TOKEN: ${{ secrets.HOME_ASSISTANT_TOKEN }}
@@ -106,7 +107,7 @@ jobs:
               payload["id"] = msg_id
               await ws.send(json.dumps(payload))
               while True:
-                  raw = await asyncio.wait_for(ws.recv(), timeout=30)
+                  raw = await asyncio.wait_for(ws.recv(), timeout=120)
                   data = json.loads(raw)
                   if data.get("id") == msg_id:
                       return data
@@ -127,26 +128,27 @@ jobs:
                       print("auth failed", file=sys.stderr)
                       raise SystemExit(1)
 
-                  msg_id = 1
-                  list_result = await send(ws, msg_id, {
-                      "type": "hacs/repositories/list",
-                      "categories": [CATEGORY],
-                  })
-                  msg_id += 1
-                  repos = list_result.get("result", [])
-                  match = [r for r in repos if r.get("full_name", "").lower() == FULL_NAME.lower()]
+                  msg_id = 0
+
+                  async def command(command_type, **fields):
+                      nonlocal msg_id
+                      msg_id += 1
+                      answer = await send(ws, msg_id, {"type": command_type, **fields})
+                      if not answer.get("success"):
+                          print(f"{command_type} failed:", json.dumps(answer.get("error")), file=sys.stderr)
+                          raise SystemExit(1)
+                      return answer["result"]
+
+                  repos = await command("marketplace/repositories/list", categories=[CATEGORY])
+                  match = [r for r in repos if r["full_name"].lower() == FULL_NAME.lower()]
                   if not match:
-                      print(f"'{FULL_NAME}' is not registered as a HACS custom repository -- add it manually first.", file=sys.stderr)
+                      print(f"'{FULL_NAME}' is not in Home Assistant's Marketplace -- add it as a custom repository first.", file=sys.stderr)
                       raise SystemExit(1)
 
                   repo_id = match[0]["id"]
-                  download_result = await send(ws, msg_id, {
-                      "type": "hacs/repository/download",
-                      "repository": repo_id,
-                  })
-                  if not download_result.get("success"):
-                      print("download failed:", json.dumps(download_result), file=sys.stderr)
-                      raise SystemExit(1)
+                  # Install uses the commit found by the last refresh.
+                  await command("marketplace/repository/refresh", repository=repo_id)
+                  await command("marketplace/repository/install", repository=repo_id)
                   print(f"Updated {FULL_NAME} to latest main. Restart Home Assistant to load it.")
 
 
