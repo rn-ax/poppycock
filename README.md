@@ -20,7 +20,7 @@ Shared config other `rn-ax` repos build on instead of repeating themselves.
 }
 ```
 
-It groups GitHub Actions and `mise` tool-version updates into weekly PRs and keeps action refs pinned to a commit SHA with a version comment (the `@<sha> # v4` convention used across this org).
+It groups GitHub Actions and `mise` tool-version updates into weekly PRs and keeps third-party action refs pinned to a commit SHA with a version comment (the `@<sha> # v4` convention used across this org).
 
 ## HA integration CI
 
