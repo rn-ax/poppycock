@@ -24,7 +24,7 @@ It groups GitHub Actions and `mise` tool-version updates into weekly PRs and kee
 
 ## HA integration CI
 
-`.github/workflows/ha-integration-ci.yml` is a reusable (`workflow_call`) workflow for Home Assistant custom-integration repos (`ha-inteno-router`, `ha-gym-tracker`, ...). It runs hassfest and HACS validation, then, on push to `main` once both pass, tells the user's Home Assistant instance to sync that repo to the latest commit via HACS's websocket API. Callers use it with a thin `ci.yml`:
+`.github/workflows/ha-integration-ci.yml` is a reusable (`workflow_call`) workflow for Home Assistant custom-integration repos (`ha-inteno-router`, `ha-gym-tracker`, ...). It runs hassfest and HACS validation, then, on push to `main` once both pass, tells the user's Home Assistant to install that repo's latest commit through the websocket API of its built-in Marketplace, where the repo has to be added as a custom repository once. Callers use it with a thin `ci.yml`:
 
 ```yaml
 name: CI
