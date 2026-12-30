@@ -29,18 +29,33 @@ runs:
         fi
         # A merge made with GITHUB_TOKEN does not close the issues the pull request names.
         issues=$(gh pr view "$pr" --json closingIssuesReferences --jq '.closingIssuesReferences[].number')
-        # GitHub refuses a merge while another one is changing the default branch, and takes it a moment later.
-        for attempt in 1 2 3 4 5; do
-          if output=$(gh pr merge "$pr" --squash 2>&1); then
-            echo "$output"
-            break
-          fi
-          echo "$output" >&2
-          if [[ "$output" != *"Base branch was modified"* || "$attempt" == 5 ]]; then
-            exit 1
-          fi
-          sleep $((attempt * 2))
-        done
+        if [ "$(gh api "repos/$GH_REPO/pulls/$pr" --jq '.stack != null')" = true ]; then
+          # GitHub merges a stacked pull request only through its asynchronous API, which answers with a request to follow.
+          # gh fails on an error status and still prints the body, which holds the reason.
+          endpoint="repos/$GH_REPO/pulls/$pr/merge-async"
+          result=$(gh api -X PUT "$endpoint" -f merge_method=squash -f merge_action=direct_merge) || true
+          uuid=$(jq -r '.details.uuid? // empty' <<< "$result")
+          for _ in {1..60}; do
+            [ "$(jq -r '.status' <<< "$result")" = pending ] || break
+            sleep 2
+            result=$(gh api "$endpoint/$uuid")
+          done
+          jq -r '.details.message? // .message' <<< "$result"
+          [ "$(jq -r '.status' <<< "$result")" = merged ] || exit 1
+        else
+          # GitHub refuses a merge while another one is changing the default branch, and takes it a moment later.
+          for attempt in 1 2 3 4 5; do
+            if output=$(gh pr merge "$pr" --squash 2>&1); then
+              echo "$output"
+              break
+            fi
+            echo "$output" >&2
+            if [[ "$output" != *"Base branch was modified"* || "$attempt" == 5 ]]; then
+              exit 1
+            fi
+            sleep $((attempt * 2))
+          done
+        fi
         for issue in $issues; do
           gh issue close "$issue" --comment "Merged in #$pr."
         done
