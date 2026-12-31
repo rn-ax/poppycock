@@ -53,6 +53,20 @@ jobs:
 - run: echo "building ${{ steps.version.outputs.version }}"
 ```
 
+## Release action
+
+`.github/actions/release` creates a GitHub release of the commit being built, with generated notes, and sends its title, body and address to a phone through [Pushover](https://pushover.net/). The calling job needs the `contents` write permission. The body is cut at Pushover's limit of 1024 characters. A notification that fails, or whose secrets are missing, leaves a warning on the run and the job continues.
+
+```yaml
+- uses: rn-ax/poppycock/.github/actions/release@main
+  with:
+    version: ${{ steps.version.outputs.version }}
+    pushover-token: ${{ secrets.PUSHOVER_TOKEN }}
+    pushover-user: ${{ secrets.PUSHOVER_USER }}
+```
+
+Pushover shows the application's name and icon on each notification, so each repo has a Pushover application of its own, whose token is its `PUSHOVER_TOKEN` secret.
+
 ## Delivery actions
 
 `.github/actions/merge-pr` squash-merges the open pull request of the branch a workflow is running on, closes the issues the pull request names, and starts the workflow on the default branch. A merge made with `GITHUB_TOKEN` starts no workflows except `workflow_dispatch`, so the follow-up run is started explicitly. In a stack, the bottom pull request is the one that merges, since it is the one based on the default branch. The calling job needs `contents`, `pull-requests`, `issues` and `actions` write permissions.
