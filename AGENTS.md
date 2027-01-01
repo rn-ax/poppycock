@@ -1,6 +1,8 @@
 # poppycock
 
-Shared config other `rn-ax` repos build on instead of repeating themselves — see `README.md` for what's actually here (the Renovate preset, the Settings app base config, the reusable HA integration CI workflow).
+Shared config other `rn-ax` repos build on instead of repeating themselves.
+
+Each part is documented where it lives: an action in the README beside it, and a workflow or a config file at its top. The root README stays a pointer to that.
 
 ## This repo is public
 
