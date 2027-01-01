@@ -1,5 +1,5 @@
 name: Release
-description: Creates a GitHub release of the commit being built, with generated notes, and sends its title, body and address as a Pushover notification.
+description: Creates a GitHub release of the commit being built, with generated notes, and sends its body and address as a Pushover notification titled with the repository's name and the version.
 
 inputs:
   version:
@@ -56,7 +56,7 @@ runs:
           curl --silent --show-error --fail-with-body --max-time 20 --retry 3 \
             --form-string "token=$PUSHOVER_TOKEN" \
             --form-string "user=$PUSHOVER_USER" \
-            --form-string "title=$VERSION" \
+            --form-string "title=${GITHUB_REPOSITORY#*/} $VERSION" \
             --form-string "message=${body:0:1024}" \
             --form-string "url=$RELEASE_URL" \
             https://api.pushover.net/1/messages.json

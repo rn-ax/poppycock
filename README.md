@@ -55,7 +55,7 @@ jobs:
 
 ## Release action
 
-`.github/actions/release` creates a GitHub release of the commit being built, with generated notes, and sends its title, body and address to a phone through [Pushover](https://pushover.net/). The calling job needs the `contents` write permission. The body is cut at Pushover's limit of 1024 characters. A notification that fails, or whose secrets are missing, leaves a warning on the run and the job continues.
+`.github/actions/release` creates a GitHub release of the commit being built, with generated notes, and sends its body and address to a phone through [Pushover](https://pushover.net/), titled with the repo's name and the version, such as `my-app 1.2.3`. The calling job needs the `contents` write permission. The body is cut at Pushover's limit of 1024 characters. A notification that fails, or whose secrets are missing, leaves a warning on the run and the job continues.
 
 ```yaml
 - uses: rn-ax/poppycock/.github/actions/release@main
