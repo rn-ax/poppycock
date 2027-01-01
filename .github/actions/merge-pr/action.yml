@@ -1,5 +1,5 @@
 name: Merge pull request
-description: Squash-merges the open pull request of the current branch unless it is a draft, fails while a checkbox under its heading "Update notes" is not checked, closes the issues it names, and starts the workflow on the default branch, because a merge made with GITHUB_TOKEN starts no workflows except workflow_dispatch.
+description: Squash-merges the open pull request of the current branch, unless it is a draft or a status check of its newest commit is not green, closes the issues it names, and starts the workflow on the default branch, because a merge made with GITHUB_TOKEN starts no workflows except workflow_dispatch.
 
 inputs:
   workflow:
@@ -9,36 +9,45 @@ inputs:
     description: The default branch.
     default: main
   token:
-    description: Token that merges. The calling job needs contents, pull-requests, issues and actions write permissions.
+    description: Token that merges. The calling job needs contents, pull-requests, issues and actions write permissions, and checks and statuses read permissions.
     default: ${{ github.token }}
 
 runs:
   using: composite
   steps:
     - shell: bash
+      # On the event pull_request the branch has the first name, and otherwise the second.
       env:
+        BRANCH: ${{ github.head_ref || github.ref_name }}
         GH_TOKEN: ${{ inputs.token }}
         GH_REPO: ${{ github.repository }}
         WORKFLOW: ${{ inputs.workflow }}
         DEFAULT_BRANCH: ${{ inputs.branch }}
       run: |
-        pr=$(gh pr list --head "$GITHUB_REF_NAME" --base "$DEFAULT_BRANCH" --json number,isDraft --jq 'map(select(.isDraft | not))[0].number // empty')
+        pr=$(gh pr list --head "$BRANCH" --base "$DEFAULT_BRANCH" --json number,isDraft --jq 'map(select(.isDraft | not))[0].number // empty')
         if [ -z "$pr" ]; then
-          echo "No open pull request for $GITHUB_REF_NAME that is ready for review, nothing to merge."
+          echo "No open pull request for $BRANCH that is ready for review, nothing to merge."
           exit 0
         fi
-        # What has to be done before the merge is a list of checkboxes under the heading "Update notes".
-        open=$(gh pr view "$pr" --json body --jq .body | tr -d '\r' | awk '
-          /^#+ / {
-            level = index($0, " ") - 1
-            if (tolower($0) ~ /^#+ +update notes *$/) { inside = level; next }
-            if (inside && level <= inside) inside = 0
-          }
-          inside && /^ *([-*+]|[0-9]+[.)]) +\[ \]/')
-        if [ -n "$open" ]; then
-          echo "::error::#$pr has update notes that are not checked. Check them, and run this job again."
-          echo "$open"
-          exit 1
+        # Every check of the commit counts, whoever made it. Of a workflow that ran more than once the newest run does.
+        # This job is left out, also where another workflow has it.
+        sha=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
+        checks=$(gh api --paginate "repos/$GH_REPO/commits/$sha/check-runs?per_page=100" --jq '.check_runs[]')
+        runs=$(gh api --paginate "repos/$GH_REPO/actions/runs?head_sha=$sha&per_page=100" --jq '.workflow_runs[]')
+        statuses=$(gh api --paginate "repos/$GH_REPO/commits/$sha/status?per_page=100" --jq '.statuses[]')
+        not_green=$(jq -rn --arg job "$GITHUB_JOB" \
+          --slurpfile checks <(echo "$checks") --slurpfile runs <(echo "$runs") --slurpfile statuses <(echo "$statuses") '
+          ($runs | map({key: (.check_suite_id | tostring), value: {name, workflow: .workflow_id}}) | from_entries) as $suites
+          | ($checks
+              | map(select(.name != $job) | . + {suite: ($suites[.check_suite.id | tostring] // {name: .app.name, workflow: .app.slug})})
+              | group_by([.suite.workflow, .name])
+              | map(max_by([.check_suite.id, .started_at]))
+              | map({name: "\(.suite.name) / \(.name)", state: (if .status == "completed" then .conclusion else .status end)}))
+            + ($statuses | map({name: .context, state}))
+          | .[] | select(.state | IN("success", "skipped", "neutral") | not) | "\(.name): \(.state)"')
+        if [ -n "$not_green" ]; then
+          echo "::notice::#$pr is not merged yet, because not every check is green: $(paste -sd ',' - <<< "$not_green" | sed 's/,/, /g')"
+          exit 0
         fi
         # A merge made with GITHUB_TOKEN does not close the issues the pull request names.
         issues=$(gh pr view "$pr" --json closingIssuesReferences --jq '.closingIssuesReferences[].number')
@@ -54,14 +63,20 @@ runs:
             result=$(gh api "$endpoint/$uuid")
           done
           jq -r '.details.message? // .message' <<< "$result"
-          [ "$(jq -r '.status' <<< "$result")" = merged ] || exit 1
+          if [ "$(jq -r '.status' <<< "$result")" != merged ]; then
+            # Another workflow that finished at the same time was first.
+            [ "$(gh pr view "$pr" --json state --jq .state)" = MERGED ] && exit 0
+            exit 1
+          fi
         else
           # GitHub refuses a merge while another one is changing the default branch, and takes it a moment later.
           for attempt in 1 2 3 4 5; do
-            if output=$(gh pr merge "$pr" --squash 2>&1); then
+            if output=$(gh pr merge "$pr" --squash --match-head-commit "$sha" 2>&1); then
               echo "$output"
               break
             fi
+            # Another workflow that finished at the same time was first.
+            [ "$(gh pr view "$pr" --json state --jq .state)" = MERGED ] && exit 0
             echo "$output" >&2
             if [[ "$output" != *"Base branch was modified"* || "$attempt" == 5 ]]; then
               exit 1

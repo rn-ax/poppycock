@@ -69,7 +69,30 @@ Pushover shows the application's name and icon on each notification, so each rep
 
 ## Delivery actions
 
-`.github/actions/merge-pr` squash-merges the open pull request of the branch a workflow is running on, closes the issues the pull request names, and starts the workflow on the default branch. A merge made with `GITHUB_TOKEN` starts no workflows except `workflow_dispatch`, so the follow-up run is started explicitly. Checkboxes under the heading `Update notes` in the pull request's description are what has to be done before the merge: while one of them is not checked, the job fails, and it can be run again once they all are. In a stack, the bottom pull request is the one that merges, since it is the one based on the default branch. The calling job needs `contents`, `pull-requests`, `issues` and `actions` write permissions.
+`.github/actions/merge-pr` squash-merges the open pull request of the branch a workflow is running on, closes the issues the pull request names, and starts the workflow on the default branch. A merge made with `GITHUB_TOKEN` starts no workflows except `workflow_dispatch`, so the follow-up run is started explicitly. In a stack, the bottom pull request is the one that merges, since it is the one based on the default branch. The calling job needs `contents`, `pull-requests`, `issues` and `actions` write permissions, and `checks` and `statuses` read permissions.
+
+Every condition for a merge is a status check. The last thing `merge-pr` does before merging is to look at all checks of the commit, also those of other workflows and apps, and it merges only when all are green. Otherwise it leaves the merge to whichever workflow finishes last, so every workflow that runs on a pull request ends with a job called `merge` that uses it. A check from elsewhere that turns green after all of them have finished starts no merge, and then the job is run again.
+
+`.github/actions/update-notes` is such a check. It fails while a checkbox under the heading `Update notes` in the pull request's description is not checked, which is where what has to be done before the merge is listed. Checking the last box starts its workflow again, which then merges:
+
+```yaml
+# .github/workflows/pull-request.yml
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+jobs:
+  update-notes:
+    permissions: { pull-requests: read }
+    steps:
+      - uses: rn-ax/poppycock/.github/actions/update-notes@main
+
+  merge:
+    needs: update-notes
+    permissions: { contents: write, pull-requests: write, issues: write, actions: write, checks: read, statuses: read }
+    steps:
+      - uses: rn-ax/poppycock/.github/actions/merge-pr@main
+```
 
 `.github/actions/is-latest-main` outputs `current`, whether the commit being built is still the head of the default branch. A deploy step runs only when it is, because runs on the default branch do not wait for each other and an older commit's run could otherwise deploy over a newer one.
 
@@ -77,7 +100,7 @@ Pushover shows the application's name and icon on each notification, so each rep
 merge:
   needs: build
   if: github.ref != 'refs/heads/main'
-  permissions: { contents: write, pull-requests: write, issues: write, actions: write }
+  permissions: { contents: write, pull-requests: write, issues: write, actions: write, checks: read, statuses: read }
   steps:
     - uses: rn-ax/poppycock/.github/actions/merge-pr@main
 
