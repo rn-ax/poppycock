@@ -2,7 +2,7 @@
 
 Shared config other `rn-ax` repos build on instead of repeating themselves.
 
-Each part is documented where it lives: an action in the README beside it, and a workflow or a config file at its top. The root README stays a pointer to that.
+Each part is documented where it lives: an action in its own directory, and a workflow or a config file at its top.
 
 ## This repo is public
 
