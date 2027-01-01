@@ -59,6 +59,7 @@ runs:
             --form-string "title=${GITHUB_REPOSITORY#*/} $VERSION" \
             --form-string "message=${body:0:1024}" \
             --form-string "url=$RELEASE_URL" \
+            --form-string "priority=-1" \
             https://api.pushover.net/1/messages.json
         }
         notify || echo "::warning::The release was created, but its Pushover notification failed."
