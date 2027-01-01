@@ -3,7 +3,8 @@ name: HA integration CI
 # Shared CI for rn-ax Home Assistant custom-integration repos: hassfest +
 # HACS validation, then (on push to main, once both pass) tells the user's
 # Home Assistant to install the calling repo's latest commit through its
-# built-in Marketplace.
+# built-in Marketplace, where the repo has to be added as a custom
+# repository once.
 #
 # Callers just need:
 #

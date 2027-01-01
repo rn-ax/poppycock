@@ -1,5 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Shared by rn-ax repos, which use it with \"extends\": [\"github>rn-ax/poppycock\"].",
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests"

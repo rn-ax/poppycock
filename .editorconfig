@@ -1,3 +1,4 @@
+# EditorConfig has no way to extend a file, so every rn-ax repo has a copy of this one.
 root = true
 
 [*]
