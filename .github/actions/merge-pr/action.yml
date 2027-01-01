@@ -15,26 +15,39 @@ inputs:
 runs:
   using: composite
   steps:
-    - shell: bash
-      # On the event pull_request the branch has the first name, and otherwise the second.
+    - name: Find the pull request
+      id: pull-request
+      shell: bash
       env:
-        BRANCH: ${{ github.head_ref || github.ref_name }}
         GH_TOKEN: ${{ inputs.token }}
         GH_REPO: ${{ github.repository }}
-        WORKFLOW: ${{ inputs.workflow }}
+        # On the event pull_request the branch has the first name, and otherwise the second.
+        BRANCH: ${{ github.head_ref || github.ref_name }}
         DEFAULT_BRANCH: ${{ inputs.branch }}
       run: |
-        pr=$(gh pr list --head "$BRANCH" --base "$DEFAULT_BRANCH" --json number,isDraft --jq 'map(select(.isDraft | not))[0].number // empty')
+        pr=$(gh pr list --head "$BRANCH" --base "$DEFAULT_BRANCH" --json number,isDraft,headRefOid,closingIssuesReferences \
+          --jq 'map(select(.isDraft | not))[0] // empty')
         if [ -z "$pr" ]; then
           echo "No open pull request for $BRANCH that is ready for review, nothing to merge."
           exit 0
         fi
-        # Every check of the commit counts, whoever made it. Of a workflow that ran more than once the newest run does.
-        # This job is left out, also where another workflow has it.
-        sha=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
-        checks=$(gh api --paginate "repos/$GH_REPO/commits/$sha/check-runs?per_page=100" --jq '.check_runs[]')
-        runs=$(gh api --paginate "repos/$GH_REPO/actions/runs?head_sha=$sha&per_page=100" --jq '.workflow_runs[]')
-        statuses=$(gh api --paginate "repos/$GH_REPO/commits/$sha/status?per_page=100" --jq '.statuses[]')
+        jq -r '"number=\(.number)", "sha=\(.headRefOid)", "issues=\([.closingIssuesReferences[].number] | join(" "))"' <<< "$pr" >> "$GITHUB_OUTPUT"
+
+    # Every check of the commit counts, whoever made it. Of a workflow that ran more than once the newest run does.
+    # This job is left out, also where another workflow has it.
+    - name: Look at every status check
+      id: checks
+      if: steps.pull-request.outputs.number != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        PR: ${{ steps.pull-request.outputs.number }}
+        SHA: ${{ steps.pull-request.outputs.sha }}
+      run: |
+        checks=$(gh api --paginate "repos/$GH_REPO/commits/$SHA/check-runs?per_page=100" --jq '.check_runs[]')
+        runs=$(gh api --paginate "repos/$GH_REPO/actions/runs?head_sha=$SHA&per_page=100" --jq '.workflow_runs[]')
+        statuses=$(gh api --paginate "repos/$GH_REPO/commits/$SHA/status?per_page=100" --jq '.statuses[]')
         not_green=$(jq -rn --arg job "$GITHUB_JOB" \
           --slurpfile checks <(echo "$checks") --slurpfile runs <(echo "$runs") --slurpfile statuses <(echo "$statuses") '
           ($runs | map({key: (.check_suite_id | tostring), value: {name, workflow: .workflow_id}}) | from_entries) as $suites
@@ -46,15 +59,32 @@ runs:
             + ($statuses | map({name: .context, state}))
           | .[] | select(.state | IN("success", "skipped", "neutral") | not) | "\(.name): \(.state)"')
         if [ -n "$not_green" ]; then
-          echo "::notice::#$pr is not merged yet, because not every check is green: $(paste -sd ',' - <<< "$not_green" | sed 's/,/, /g')"
-          exit 0
+          echo "::notice::#$PR is not merged yet, because not every check is green: $(paste -sd ',' - <<< "$not_green" | sed 's/,/, /g')"
+        else
+          echo "green=true" >> "$GITHUB_OUTPUT"
         fi
-        # A merge made with GITHUB_TOKEN does not close the issues the pull request names.
-        issues=$(gh pr view "$pr" --json closingIssuesReferences --jq '.closingIssuesReferences[].number')
-        if [ "$(gh api "repos/$GH_REPO/pulls/$pr" --jq '.stack != null')" = true ]; then
+
+    - name: Merge
+      id: merge
+      if: steps.checks.outputs.green == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        PR: ${{ steps.pull-request.outputs.number }}
+        SHA: ${{ steps.pull-request.outputs.sha }}
+      run: |
+        # Another workflow that finished at the same time can be first, and then it does the rest too.
+        stop_if_merged() {
+          if [ "$(gh pr view "$PR" --json state --jq .state)" = MERGED ]; then
+            echo "#$PR is already merged."
+            exit 0
+          fi
+        }
+        if [ "$(gh api "repos/$GH_REPO/pulls/$PR" --jq '.stack != null')" = true ]; then
           # GitHub merges a stacked pull request only through its asynchronous API, which answers with a request to follow.
           # gh fails on an error status and still prints the body, which holds the reason.
-          endpoint="repos/$GH_REPO/pulls/$pr/merge-async"
+          endpoint="repos/$GH_REPO/pulls/$PR/merge-async"
           result=$(gh api -X PUT "$endpoint" -f merge_method=squash -f merge_action=direct_merge) || true
           uuid=$(jq -r '.details.uuid? // empty' <<< "$result")
           for _ in {1..60}; do
@@ -64,19 +94,17 @@ runs:
           done
           jq -r '.details.message? // .message' <<< "$result"
           if [ "$(jq -r '.status' <<< "$result")" != merged ]; then
-            # Another workflow that finished at the same time was first.
-            [ "$(gh pr view "$pr" --json state --jq .state)" = MERGED ] && exit 0
+            stop_if_merged
             exit 1
           fi
         else
           # GitHub refuses a merge while another one is changing the default branch, and takes it a moment later.
           for attempt in 1 2 3 4 5; do
-            if output=$(gh pr merge "$pr" --squash --match-head-commit "$sha" 2>&1); then
+            if output=$(gh pr merge "$PR" --squash --match-head-commit "$SHA" 2>&1); then
               echo "$output"
               break
             fi
-            # Another workflow that finished at the same time was first.
-            [ "$(gh pr view "$pr" --json state --jq .state)" = MERGED ] && exit 0
+            stop_if_merged
             echo "$output" >&2
             if [[ "$output" != *"Base branch was modified"* || "$attempt" == 5 ]]; then
               exit 1
@@ -84,7 +112,28 @@ runs:
             sleep $((attempt * 2))
           done
         fi
-        for issue in $issues; do
-          gh issue close "$issue" --comment "Merged in #$pr."
+        echo "merged=true" >> "$GITHUB_OUTPUT"
+
+    # A merge made with GITHUB_TOKEN does not close the issues the pull request names.
+    - name: Close the issues
+      if: steps.merge.outputs.merged == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        PR: ${{ steps.pull-request.outputs.number }}
+        ISSUES: ${{ steps.pull-request.outputs.issues }}
+      run: |
+        for issue in $ISSUES; do
+          gh issue close "$issue" --comment "Merged in #$PR."
         done
-        gh workflow run "$WORKFLOW" --ref "$DEFAULT_BRANCH"
+
+    - name: Start the workflow on the default branch
+      if: steps.merge.outputs.merged == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        WORKFLOW: ${{ inputs.workflow }}
+        DEFAULT_BRANCH: ${{ inputs.branch }}
+      run: gh workflow run "$WORKFLOW" --ref "$DEFAULT_BRANCH"
