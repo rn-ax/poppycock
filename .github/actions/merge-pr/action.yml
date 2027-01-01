@@ -128,6 +128,7 @@ runs:
           gh issue close "$issue" --comment "Merged in #$PR."
         done
 
+    # Nor does it start the workflow that the push to the default branch would, which is what deploys the merge.
     - name: Start the workflow on the default branch
       if: steps.merge.outputs.merged == 'true'
       shell: bash
