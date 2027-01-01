@@ -17,7 +17,7 @@ Nothing here should ever reveal a secret, a private hostname/IP, or anything ide
 
 How a workflow in any `rn-ax` repo refers to an action depends on who owns it:
 
-- **Ours** (`rn-ax/*`): from `main`, as in `rn-ax/poppycock/.github/actions/merge-pr@main`, so a change applies everywhere at once.
+- **Ours** (`rn-ax/*`): from `main`, as in `rn-ax/poppycock/.github/actions/release@main`, so a change applies everywhere at once.
 - **GitHub's own** (`actions/*`): by major version, as in `actions/checkout@v7`.
 - **Anyone else's**: by full commit SHA with a trailing `# <tag-or-branch>` comment, as in `jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1`, since a tag or branch can be moved to code nobody here has seen.
 
