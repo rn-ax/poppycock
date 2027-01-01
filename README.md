@@ -73,7 +73,7 @@ Pushover shows the application's name and icon on each notification, so each rep
 
 Every condition for a merge is a status check. The last thing `merge-pr` does before merging is to look at all checks of the commit, also those of other workflows and apps, and it merges only when all are green. Otherwise it leaves the merge to whichever workflow finishes last, so every workflow that runs on a pull request ends with a job called `merge` that uses it. A check from elsewhere that turns green after all of them have finished starts no merge, and then the job is run again.
 
-`.github/actions/update-notes` is such a check. It fails while a checkbox under the heading `Update notes` in the pull request's description is not checked, which is where what has to be done before the merge is listed. Checking the last box starts its workflow again, which then merges:
+`.github/actions/preconditions` is such a check. It fails while a checkbox under the heading `Preconditions` in the pull request's description is not checked, which is where what has to be done before the merge is listed. Checking the last box starts its workflow again, which then merges:
 
 ```yaml
 # .github/workflows/pull-request.yml
@@ -82,13 +82,13 @@ on:
     types: [opened, edited, synchronize, reopened, ready_for_review]
 
 jobs:
-  update-notes:
+  preconditions:
     permissions: { pull-requests: read }
     steps:
-      - uses: rn-ax/poppycock/.github/actions/update-notes@main
+      - uses: rn-ax/poppycock/.github/actions/preconditions@main
 
   merge:
-    needs: update-notes
+    needs: preconditions
     permissions: { contents: write, pull-requests: write, issues: write, actions: write, checks: read, statuses: read }
     steps:
       - uses: rn-ax/poppycock/.github/actions/merge-pr@main

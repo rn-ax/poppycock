@@ -1,5 +1,5 @@
-name: Update notes
-description: Fails while a checkbox under the heading "Update notes" in the description of the pull request is not checked. Runs on the event pull_request.
+name: Preconditions
+description: Fails while a checkbox under the heading "Preconditions" in the description of the pull request is not checked. Runs on the event pull_request.
 
 inputs:
   token:
@@ -19,12 +19,12 @@ runs:
         open=$(gh pr view "$PR" --json body --jq .body | tr -d '\r' | awk '
           /^#+ / {
             level = index($0, " ") - 1
-            if (tolower($0) ~ /^#+ +update notes *$/) { inside = level; next }
+            if (tolower($0) ~ /^#+ +preconditions *$/) { inside = level; next }
             if (inside && level <= inside) inside = 0
           }
           inside && /^ *([-*+]|[0-9]+[.)]) +\[ \]/')
         if [ -n "$open" ]; then
-          echo "::error::The update notes of #$PR are not all checked."
+          echo "::error::The preconditions of #$PR are not all checked."
           echo "$open"
           exit 1
         fi
