@@ -1,5 +1,5 @@
 name: Merge pull request
-description: Squash-merges the open pull request of the current branch unless it is a draft, closes the issues it names, and starts the workflow on the default branch, because a merge made with GITHUB_TOKEN starts no workflows except workflow_dispatch.
+description: Squash-merges the open pull request of the current branch unless it is a draft, fails while a checkbox under its heading "Update notes" is not checked, closes the issues it names, and starts the workflow on the default branch, because a merge made with GITHUB_TOKEN starts no workflows except workflow_dispatch.
 
 inputs:
   workflow:
@@ -26,6 +26,19 @@ runs:
         if [ -z "$pr" ]; then
           echo "No open pull request for $GITHUB_REF_NAME that is ready for review, nothing to merge."
           exit 0
+        fi
+        # What has to be done before the merge is a list of checkboxes under the heading "Update notes".
+        open=$(gh pr view "$pr" --json body --jq .body | tr -d '\r' | awk '
+          /^#+ / {
+            level = index($0, " ") - 1
+            if (tolower($0) ~ /^#+ +update notes *$/) { inside = level; next }
+            if (inside && level <= inside) inside = 0
+          }
+          inside && /^ *([-*+]|[0-9]+[.)]) +\[ \]/')
+        if [ -n "$open" ]; then
+          echo "::error::#$pr has update notes that are not checked. Check them, and run this job again."
+          echo "$open"
+          exit 1
         fi
         # A merge made with GITHUB_TOKEN does not close the issues the pull request names.
         issues=$(gh pr view "$pr" --json closingIssuesReferences --jq '.closingIssuesReferences[].number')
